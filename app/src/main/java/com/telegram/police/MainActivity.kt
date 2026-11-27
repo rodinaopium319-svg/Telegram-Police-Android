@@ -56,6 +56,12 @@ class MainActivity : Activity() {
     private lateinit var msgAdapter: BaseAdapter
     private var currentChatId: Long = 0
 
+    // reply state
+    private lateinit var replyBar: View
+    private lateinit var replyBarText: TextView
+    private var replyTarget: TdApi.Message? = null
+    private var replyPinned = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("telegram-police", MODE_PRIVATE)
@@ -97,22 +103,35 @@ class MainActivity : Activity() {
             override fun getView(i: Int, v: View?, parent: ViewGroup): View {
                 val row = v ?: layoutInflater.inflate(R.layout.item_message, parent, false)
                 val m = messages[i]
+                val bubble = row.findViewById<LinearLayout>(R.id.bubble)
                 val tv = row.findViewById<TextView>(R.id.msgText)
+                val quoteTv = row.findViewById<TextView>(R.id.quoteText)
                 tv.text = textOf(m)
-                val lp = tv.layoutParams as LinearLayout.LayoutParams
+                val rp = m.replyTo
+                if (rp != null && rp.constructor == TdApi.MessageReplyToMessage.CONSTRUCTOR) {
+                    val r = rp as TdApi.MessageReplyToMessage
+                    quoteTv.visibility = View.VISIBLE
+                    quoteTv.text = "\u258E " + textOfContent(r.content).take(60)
+                } else {
+                    quoteTv.visibility = View.GONE
+                }
                 if (m.isOutgoing) {
-                    tv.setBackgroundResource(R.drawable.bubble_out)
+                    bubble.setBackgroundResource(R.drawable.bubble_out)
                     (row as LinearLayout).gravity = Gravity.END
                 } else {
-                    tv.setBackgroundResource(R.drawable.bubble_in)
+                    bubble.setBackgroundResource(R.drawable.bubble_in)
                     (row as LinearLayout).gravity = Gravity.START
                 }
-                tv.layoutParams = lp
+                attachSwipe(row, m)
                 applyFont(row)
                 return row
             }
         }
         findViewById<ListView>(R.id.msgList).adapter = msgAdapter
+
+        replyBar = findViewById(R.id.replyBar)
+        replyBarText = findViewById(R.id.replyBarText)
+        findViewById<TextView>(R.id.replyBarClose).setOnClickListener { clearReply() }
 
         // buttons
         findViewById<TextView>(R.id.backBtn).setOnClickListener { showListPage() }
@@ -323,6 +342,7 @@ class MainActivity : Activity() {
         currentChatId = id
         val c = chats[id] ?: return
         chatTitle.text = c.title
+        clearReply()
         messages.clear()
         msgAdapter.notifyDataSetChanged()
         flipper.displayedChild = 2
@@ -330,8 +350,81 @@ class MainActivity : Activity() {
         send(TdApi.GetChatHistory(id, 0, 0, 50, false))
     }
 
-    private fun textOf(m: TdApi.Message): String {
-        val c = m.content
+    // ---------- reply ----------
+
+    private fun attachSwipe(row: View, m: TdApi.Message) {
+        var downX = 0f
+        var downY = 0f
+        var swiping = false
+        var longPressFired = false
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val lpRunnable = Runnable {
+            if (!swiping) { longPressFired = true; showMessageMenu(m) }
+        }
+        row.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = ev.rawX; downY = ev.rawY; swiping = false; longPressFired = false
+                    handler.postDelayed(lpRunnable, 500)
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - downX
+                    val dy = ev.rawY - downY
+                    if (!swiping && kotlin.math.abs(dx) > 60 && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 2) {
+                        swiping = true
+                        handler.removeCallbacks(lpRunnable)
+                        (v.parent as? android.view.ViewGroup)?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (!swiping && kotlin.math.abs(dy) > 40) handler.removeCallbacks(lpRunnable)
+                    if (swiping) v.translationX = dx.coerceIn(-240f, 240f)
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(lpRunnable)
+                    if (swiping) {
+                        val dx = ev.rawX - downX
+                        v.animate().translationX(0f).setDuration(150).start()
+                        if (kotlin.math.abs(dx) > 200) setReplyTo(m, pinned = false)
+                    }
+                    swiping = false
+                }
+            }
+            true
+        }
+    }
+
+    private fun showMessageMenu(m: TdApi.Message) {
+        val items = if (replyPinned && replyTarget?.id == m.id)
+            arrayOf("Reply", "Unpin reply")
+        else
+            arrayOf("Reply", "Pin reply")
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> setReplyTo(m, pinned = false)
+                    1 -> if (replyPinned && replyTarget?.id == m.id) clearReply() else setReplyTo(m, pinned = true)
+                }
+            }
+            .show()
+    }
+
+    private fun setReplyTo(m: TdApi.Message, pinned: Boolean) {
+        replyTarget = m
+        replyPinned = pinned
+        replyBar.visibility = View.VISIBLE
+        replyBarText.text = (if (pinned) "Pinned reply: " else "Replying to: ") + textOf(m).take(50)
+        applyFont(replyBar)
+    }
+
+    private fun clearReply() {
+        replyTarget = null
+        replyPinned = false
+        replyBar.visibility = View.GONE
+    }
+
+    private fun textOf(m: TdApi.Message): String = textOfContent(m.content)
+
+    private fun textOfContent(c: TdApi.MessageContent?): String {
+        if (c == null) return ""
         return when (c.constructor) {
             TdApi.MessageText.CONSTRUCTOR -> (c as TdApi.MessageText).text.text
             TdApi.MessagePhoto.CONSTRUCTOR -> "[photo] " + ((c as TdApi.MessagePhoto).caption?.text ?: "")
@@ -349,8 +442,11 @@ class MainActivity : Activity() {
         val v = input.text.toString().trim()
         if (v.isEmpty() || currentChatId == 0L) return
         input.setText("")
-        send(TdApi.SendMessage(currentChatId, null, null, null, null,
+        val rt = replyTarget
+        val replyTo = rt?.let { TdApi.InputMessageReplyToMessage(it.id, null, 0, null) }
+        send(TdApi.SendMessage(currentChatId, null, replyTo, null, null,
             TdApi.InputMessageText(TdApi.FormattedText(v, null), null, true)))
+        if (!replyPinned) clearReply()
     }
 
     // ---------- background ----------
