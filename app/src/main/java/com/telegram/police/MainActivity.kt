@@ -49,6 +49,8 @@ class MainActivity : Activity() {
     private lateinit var chatAdapter: BaseAdapter
     private var meName = ""
     private var meText = ""
+    private val users = HashMap<Long, TdApi.User>()
+    private val pendingUsers = HashSet<Long>()
 
     // chat page
     private lateinit var chatTitle: TextView
@@ -115,6 +117,14 @@ class MainActivity : Activity() {
                 } else {
                     quoteTv.visibility = View.GONE
                 }
+                val nameTv = row.findViewById<TextView>(R.id.senderName)
+                val label = if (!m.isOutgoing && isGroup(currentChatId)) senderLabel(m) else ""
+                if (label.isNotEmpty()) {
+                    nameTv.text = label
+                    nameTv.visibility = View.VISIBLE
+                } else {
+                    nameTv.visibility = View.GONE
+                }
                 if (m.isOutgoing) {
                     bubble.setBackgroundResource(R.drawable.bubble_out)
                     (row as LinearLayout).gravity = Gravity.END
@@ -137,6 +147,7 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.backBtn).setOnClickListener { showListPage() }
         findViewById<TextView>(R.id.bgBtnList).setOnClickListener { pickBackground() }
         findViewById<TextView>(R.id.bgBtnChat).setOnClickListener { pickBackground() }
+        findViewById<TextView>(R.id.logoutBtn).setOnClickListener { confirmLogout() }
         profileBtn.setOnClickListener {
             AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog)
                 .setTitle("My profile")
@@ -223,8 +234,20 @@ class MainActivity : Activity() {
                 chats[u.chatId]?.let { it.title = u.title; rebuildChats() }
                 if (u.chatId == currentChatId) chatTitle.text = u.title
             }
+            TdApi.User.CONSTRUCTOR -> {
+                val u = obj as TdApi.User
+                users[u.id] = u
+                pendingUsers.remove(u.id)
+                msgAdapter.notifyDataSetChanged()
+            }
+            TdApi.UpdateUser.CONSTRUCTOR -> {
+                val u = (obj as TdApi.UpdateUser).user
+                users[u.id] = u
+                msgAdapter.notifyDataSetChanged()
+            }
             TdApi.UpdateNewMessage.CONSTRUCTOR -> {
                 val m = (obj as TdApi.UpdateNewMessage).message
+                requestSender(m)
                 if (m.chatId == currentChatId) {
                     messages.add(m)
                     msgAdapter.notifyDataSetChanged()
@@ -241,6 +264,7 @@ class MainActivity : Activity() {
                 val ms = (obj as TdApi.Messages).messages
                 messages.clear()
                 messages.addAll(ms.reversed())
+                for (m in messages) requestSender(m)
                 msgAdapter.notifyDataSetChanged()
             }
         }
@@ -448,6 +472,74 @@ class MainActivity : Activity() {
         send(TdApi.SendMessage(currentChatId, null, replyTo, null, null,
             TdApi.InputMessageText(TdApi.FormattedText(v, null), null, true)))
         if (!replyPinned) clearReply()
+    }
+
+    // ---------- sender names ----------
+
+    private fun isGroup(chatId: Long): Boolean {
+        val t = chats[chatId]?.type ?: return false
+        return t.constructor == TdApi.ChatTypeBasicGroup.CONSTRUCTOR ||
+               t.constructor == TdApi.ChatTypeSupergroup.CONSTRUCTOR
+    }
+
+    private fun requestSender(m: TdApi.Message) {
+        val s = m.senderId
+        if (s == null || s.constructor != TdApi.MessageSenderUser.CONSTRUCTOR) return
+        val uid = (s as TdApi.MessageSenderUser).userId
+        if (!users.containsKey(uid) && !pendingUsers.contains(uid)) {
+            pendingUsers.add(uid)
+            send(TdApi.GetUser(uid))
+        }
+    }
+
+    private fun senderLabel(m: TdApi.Message): String {
+        val s = m.senderId ?: return ""
+        when (s.constructor) {
+            TdApi.MessageSenderUser.CONSTRUCTOR -> {
+                val uid = (s as TdApi.MessageSenderUser).userId
+                val u = users[uid]
+                if (u == null) { requestSender(m); return "" }
+                val name = (u.firstName + " " + u.lastName).trim()
+                if (name.isNotEmpty()) return name
+                val un = u.usernames?.activeUsernames?.firstOrNull()
+                if (!un.isNullOrEmpty()) return "@" + un
+                if (u.phoneNumber.isNotEmpty()) return "+" + u.phoneNumber
+                return "User $uid"
+            }
+            TdApi.MessageSenderChat.CONSTRUCTOR -> {
+                val cid = (s as TdApi.MessageSenderChat).chatId
+                return chats[cid]?.title ?: ""
+            }
+        }
+        return ""
+    }
+
+    // ---------- logout ----------
+
+    private fun confirmLogout() {
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog)
+            .setTitle("Log out")
+            .setMessage("Log out of this account and sign in with another number?")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Log out") { _, _ -> doLogout() }
+            .show()
+    }
+
+    private fun doLogout() {
+        send(TdApi.LogOut())
+        chats.clear()
+        chatOrder = mutableListOf()
+        chatAdapter.notifyDataSetChanged()
+        messages.clear()
+        msgAdapter.notifyDataSetChanged()
+        users.clear()
+        pendingUsers.clear()
+        currentChatId = 0
+        meName = ""
+        meText = ""
+        profileBtn.text = "Telegram Police"
+        clearReply()
+        showLoginPage("Logging out...", "", InputType.TYPE_CLASS_TEXT)
     }
 
     // ---------- background ----------

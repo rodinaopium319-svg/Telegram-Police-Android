@@ -7,6 +7,8 @@ Android APK version of Telegram Police - a minimal Telegram client with the dark
 - Dark translucent glass theme over a background image you pick (Background button)
 - Text messages, sent and received
 - Swipe a message left or right to reply; long-press for Reply / Pin reply (quotes every message until unpinned)
+- Log out from the top bar to sign in with another number
+- In groups, the sender's name (or @username, or phone number) shows small above each incoming message
 
 First run asks for your API ID and API hash from https://my.telegram.org (entered once, stored only on your device).
 
