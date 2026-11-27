@@ -282,8 +282,9 @@ class MainActivity : Activity() {
         if (obj.constructor != TdApi.User.CONSTRUCTOR) return
         val u = obj as TdApi.User
         val name = (u.firstName + " " + u.lastName).trim()
-        val un = if (u.usernames != null && u.usernames.activeUsernames.isNotEmpty())
-            "@" + u.usernames.activeUsernames[0] else ""
+        val unames = u.usernames
+        val un = if (unames != null && unames.activeUsernames.isNotEmpty())
+            "@" + unames.activeUsernames[0] else ""
         meName = name
         meText = "$name\n$un\n+${u.phoneNumber}"
         profileBtn.text = name
@@ -486,6 +487,6 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        client?.close()
+        client?.send(TdApi.Close(), null, null)
     }
 }
