@@ -162,6 +162,21 @@ class MainActivity : Activity() {
         findViewById<EditText>(R.id.msgInput).setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) { submitMessage(); true } else false
         }
+        // Hardware keyboard: Enter sends, Shift/Alt+Enter inserts a newline
+        findViewById<EditText>(R.id.msgInput).setOnKeyListener { v, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_ENTER || keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (event.isShiftPressed || event.isAltPressed) {
+                    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                        val et = v as EditText
+                        et.text.insert(et.selectionStart.coerceAtLeast(0), "\n")
+                    }
+                    true
+                } else {
+                    if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) submitMessage()
+                    true
+                }
+            } else false
+        }
 
         if (prefs.contains("api_id")) startClient() else askApiCredentials()
     }
