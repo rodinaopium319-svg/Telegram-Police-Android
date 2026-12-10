@@ -30,21 +30,19 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     companion object {
-        // The whole UI is measured against a 1920 px desktop screen, then scaled up a little
-        // so everything lands a bit bigger than a pure 1920 desktop.
-        private const val DESKTOP_WIDTH_PX = 1920f
-        private const val UI_SCALE = 1.12f
+        // Everything in the UI is drawn 20% bigger than the phone's own scale
+        // (his 1080 px screen goes from 411 dp wide to about 343 dp).
+        private const val UI_SCALE = 1.2f
     }
 
     override fun attachBaseContext(newBase: android.content.Context) {
-        val widthPx = newBase.resources.displayMetrics.widthPixels
-        if (widthPx <= 0) {
+        val dpi = newBase.resources.displayMetrics.densityDpi
+        if (dpi <= 0) {
             super.attachBaseContext(newBase)
             return
         }
-        val targetDp = DESKTOP_WIDTH_PX / UI_SCALE
         val config = android.content.res.Configuration(newBase.resources.configuration)
-        config.densityDpi = (widthPx * 160f / targetDp).toInt().coerceIn(72, 640)
+        config.densityDpi = (dpi * UI_SCALE).toInt().coerceIn(72, 640)
         super.attachBaseContext(newBase.createConfigurationContext(config))
     }
 
