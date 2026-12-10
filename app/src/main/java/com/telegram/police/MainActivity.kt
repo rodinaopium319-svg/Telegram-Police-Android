@@ -29,23 +29,6 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
-    companion object {
-        // Everything in the UI is drawn 10% bigger than the phone's own scale
-        // (his 1080 px screen goes from 411 dp wide to about 375 dp).
-        private const val UI_SCALE = 1.1f
-    }
-
-    override fun attachBaseContext(newBase: android.content.Context) {
-        val dpi = newBase.resources.displayMetrics.densityDpi
-        if (dpi <= 0) {
-            super.attachBaseContext(newBase)
-            return
-        }
-        val config = android.content.res.Configuration(newBase.resources.configuration)
-        config.densityDpi = (dpi * UI_SCALE).toInt().coerceIn(72, 640)
-        super.attachBaseContext(newBase.createConfigurationContext(config))
-    }
-
     private var client: Client? = null
     private lateinit var prefs: SharedPreferences
     private var fontRegular: Typeface? = null
