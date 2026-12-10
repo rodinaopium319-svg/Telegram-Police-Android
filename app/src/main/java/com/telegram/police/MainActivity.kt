@@ -30,9 +30,9 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     companion object {
-        // Everything in the UI is drawn 20% bigger than the phone's own scale
-        // (his 1080 px screen goes from 411 dp wide to about 343 dp).
-        private const val UI_SCALE = 1.2f
+        // Everything in the UI is drawn 10% bigger than the phone's own scale
+        // (his 1080 px screen goes from 411 dp wide to about 375 dp).
+        private const val UI_SCALE = 1.1f
     }
 
     override fun attachBaseContext(newBase: android.content.Context) {
