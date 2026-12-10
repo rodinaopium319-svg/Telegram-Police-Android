@@ -29,6 +29,25 @@ import java.util.Locale
 
 class MainActivity : Activity() {
 
+    companion object {
+        // The whole UI is measured against a 1920 px desktop screen, then scaled up a little
+        // so everything lands a bit bigger than a pure 1920 desktop.
+        private const val DESKTOP_WIDTH_PX = 1920f
+        private const val UI_SCALE = 1.12f
+    }
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val widthPx = newBase.resources.displayMetrics.widthPixels
+        if (widthPx <= 0) {
+            super.attachBaseContext(newBase)
+            return
+        }
+        val targetDp = DESKTOP_WIDTH_PX / UI_SCALE
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        config.densityDpi = (widthPx * 160f / targetDp).toInt().coerceIn(72, 640)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     private var client: Client? = null
     private lateinit var prefs: SharedPreferences
     private var fontRegular: Typeface? = null
